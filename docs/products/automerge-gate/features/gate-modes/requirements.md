@@ -356,13 +356,18 @@ Reviewer login names and their permission levels are read and written to the job
 - **GitHub**
   - **Related user stories:** All.
   - **Reason for dependency:** Events, reviews, permissions, commit statuses, and the required check are all GitHub's.
-  - **Contractual and usage decisions:** The gate runs on the repository's own runners and uses the workflow's token. Polling time counts toward the repository's GitHub Actions usage.
+  - **Contractual and usage decisions:** The gate runs on the repository's own runners and uses the `token` input, which defaults to the workflow's token. Polling time counts toward the repository's GitHub Actions usage.
 
 ## Security considerations
 
 An Approve review counts as merge intent only when the reviewer has write access, so a user who cannot merge cannot start the gate by approving.
 Public mode needs no write permission, so a workflow started by a fork pull request cannot change the repository through the gate's token.
 The token is used only to read checks, workflow runs, reviews, and permissions, and in private mode to write the commit status.
+
+The gate trusts everyone with write access to the repository.
+GitHub lets them set any status check, so they can write the required check, or the checks the gate aggregates, without the gate.
+The gate does not guard against this; a repository that needs to uses GitHub's settings, such as required approvals, push rulesets, or a required check that accepts only a dedicated GitHub App.
+In private mode the commit status is attributed to the identity of the `token` input, so a GitHub App installation token makes that App the source of the required check.
 
 ## Open questions
 
