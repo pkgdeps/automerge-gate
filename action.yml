@@ -31,7 +31,7 @@ inputs:
     required: false
     default: 'false'
   token:
-    description: 'GitHub token used to read checks and (when permitted) write the aggregated commit status'
+    description: 'GitHub token used to read checks and, in gate-mode: private, write the aggregated commit status. The status is attributed to this token''s identity, so a GitHub App installation token makes that App the source of the status.'
     required: false
     default: ${{ github.token }}
 

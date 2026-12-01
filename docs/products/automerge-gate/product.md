@@ -110,6 +110,7 @@ In private mode, pull requests without merge intent do not hold a runner.
 - **One timeout.** The job's `timeout-minutes` is the only bound on polling. The action has no timeout input, because two timeouts would have to be kept in step.
 - **GitHub's own reading of results.** Which conclusions count as passing follows GitHub's rules for required status checks ([About status checks](https://docs.github.com/en/articles/about-status-checks)); the action does not define its own.
 - **Runs inside GitHub Actions.** The action needs no external server and no GitHub App.
+- **Aggregates, does not guarantee origin.** The action turns checks into one verdict. It trusts everyone with write access to the repository, because GitHub lets them set any status check ([Available rules for rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets#require-status-checks-to-pass-before-merging)). Protecting the required check against them belongs to GitHub's settings, such as rulesets and required approvals, not to the action.
 - **The workflow file is the switch.** Behavior that depends on which events start the gate is chosen in the user's workflow file, not through extra inputs.
 - **Immutable releases.** Releases are immutable semver tags with no moving major tag, so a pinned version cannot be rewritten.
 

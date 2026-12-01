@@ -110,6 +110,7 @@ private mode では、マージの意思がないプルリクエストは runner
 - **タイムアウトは1つ。** ポーリングの上限はジョブの `timeout-minutes` だけにする。2つのタイムアウトは合わせ続ける必要があるため、アクションにタイムアウトの入力は置かない。
 - **結果の読み方は GitHub に合わせる。** どの conclusion を合格とみなすかは、GitHub の必須ステータスチェックの決まり（[About status checks](https://docs.github.com/en/articles/about-status-checks)）に従う。独自の定義は作らない。
 - **GitHub Actions の中で完結する。** 外部のサーバーも GitHub App も必要としない。
+- **まとめるだけで、出どころは保証しない。** アクションはチェックを1つの判定にまとめる。リポジトリに書き込み権限を持つ人は信頼する。GitHub では、書き込み権限があればどの status check でも設定できるためである（[Available rules for rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets#require-status-checks-to-pass-before-merging)）。書き込み権限を持つ人から必須チェックを守ることは、ruleset や承認の必須化といった GitHub の設定の役割であり、アクションの役割ではない。
 - **切り替えはワークフローファイルで行う。** どのイベントでゲートを起動するかで変わる振る舞いは、入力を増やさず、利用者のワークフローファイルで選ぶ。
 - **リリースは書き換えられない。** リリースは書き換えられない semver タグで行い、動くメジャータグは置かない。固定したバージョンが書き換えられることがない。
 

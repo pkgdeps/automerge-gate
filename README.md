@@ -212,7 +212,7 @@ Open Settings → General → Pull Requests and tick **Allow auto-merge**. Witho
 | `poll-interval-seconds` | no       | `30`                        | How often to re-fetch check status                                                                                                                                                                                                                                                                                   |
 | `ignore-checks`         | no       | `[]`                        | JSONC array of rules to exclude check_runs from aggregation. Each rule is `{ app?, workflow?, name? }`; fields are AND-evaluated and every field is a glob (`*` / `?`). See [Examples](#examples).                                                                                                                   |
 | `poll-on-stacked-pull-requests` | no  | `false`                     | **`gate-mode: private` only.** `true` = a pull request in a GitHub stack polls on every `opened` / `synchronize` / `reopened` / `stacked` event, without waiting for merge intent. See [Stacked pull requests](#stacked-pull-requests). Ignored when `gate-mode: public` (it always polls). |
-| `token`                 | no       | `${{ github.token }}`       | GitHub token used to read checks and (when permitted) write the aggregated commit status                                                                                                                                                                                                                             |
+| `token`                 | no       | `${{ github.token }}`       | GitHub token used to read checks and, in `gate-mode: private`, write the aggregated commit status. The status is attributed to this token's identity, so a GitHub App installation token makes that App the source of the status. See [Security model](#security-model). |
 
 There is **no `timeout-seconds` input on purpose** — timeout is delegated entirely to the job's `timeout-minutes` so there's a single source of truth. See the IMPORTANT note in the Usage section above.
 
@@ -366,6 +366,18 @@ The gate lists the workflow runs for the SHA (`GET /repos/{owner}/{repo}/actions
 - This needs `actions: read`. When the token cannot list workflow runs, the gate fails with an error that names the missing permission. When GitHub refuses the request because of a rate limit, the error says so instead.
 
 The cases used to verify this on real GitHub are listed in [docs/e2e-test-cases.md](docs/e2e-test-cases.md).
+
+## Security model
+
+automerge-gate aggregates checks into one result. It trusts everyone who has write access to the repository, and it does not guarantee where the required check comes from.
+
+This is how required status checks work on GitHub, with or without the gate. GitHub's documentation says: "Any person or integration with write permissions to a repository can set the state of any status check in the repository" ([Available rules for rulesets](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets#require-status-checks-to-pass-before-merging)). Someone who can push can add a workflow on any branch and write `automerge-gate/all-passed: success` on a pull request's head commit with `GITHUB_TOKEN`. Selecting GitHub Actions as the expected source of the required check does not stop this, because every workflow's `GITHUB_TOKEN` acts as the same GitHub Actions app. Making a CI job the required check instead of the gate has the same weakness, and so do the checks the gate aggregates.
+
+The gate runs with write-level access, so it cannot close this gap by itself. The controls that can are the ones only repository or organization administrators can change:
+
+- **Require an approval from someone other than the author.** A forged status then skips CI but not the review.
+- **Restrict who can change workflow files.** A push ruleset with [Restrict file paths](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets#restrict-file-paths) on `.github/workflows/**` rejects pushes that add or change a workflow on any branch. Push rulesets need GitHub Enterprise Cloud and a private or internal repository. A `CODEOWNERS` entry is not a substitute: it applies to pull requests, and the forging workflow never appears in one.
+- **Accept the required check only from a dedicated GitHub App.** In `gate-mode: private`, the commit status is written with the `token` input. Pass a GitHub App installation token, and select that App as the expected source of the required check in the ruleset. This helps only when a workflow on an arbitrary branch cannot obtain the App's private key. A repository or organization secret does not meet that condition.
 
 ## Limitations
 
