@@ -193,7 +193,13 @@ Scenario: When the workflow is started by an event other than a pull request eve
 
 - Given: The gate workflow is started by `push`, in either gate mode.
 - When: The gate starts.
-- Then: The job fails with a message that only `pull_request` and `pull_request_review` are handled and that names `push`, and nothing is polled or written.
+- Then: The job fails with a message that only `pull_request`, `pull_request_target`, and `pull_request_review` are handled and that names `push`, and nothing is polled or written.
+
+Scenario: When the workflow is started by `pull_request_target`, the gate behaves as for `pull_request`
+
+- Given: The gate runs in private mode, and the workflow listens to `pull_request_target` with `auto_merge_enabled`.
+- When: Auto-merge is enabled on a pull request.
+- Then: The gate polls and reports the verdict as it does for `pull_request.auto_merge_enabled`.
 
 ## KPIs
 
@@ -211,13 +217,15 @@ None. No measurement of this feature is recorded.
 
 ### Accepted events
 
-**Overview:** The gate handles `pull_request` and `pull_request_review` events and reads the pull request and its head commit from the event.
+**Overview:** The gate handles `pull_request`, `pull_request_target`, and `pull_request_review` events and reads the pull request and its head commit from the event. `pull_request_target` is handled the same as `pull_request`.
 
 **Input:** The event that started the workflow.
 
 **Output:** For any other event the job fails with a message that names the event, and nothing is polled or written. When the event carries no pull request, the job fails.
 
 A gate that did nothing must not look like a gate that passed: in public mode a job that ends successfully is a passing required check. There is no use for the gate outside pull request events.
+
+`pull_request_target` runs the workflow definition from the base branch. A repository uses it to keep the token that writes the required check away from workflow definitions a pull request or another branch can change.
 
 ### Merge intent decision in private mode
 
@@ -363,6 +371,7 @@ Reviewer login names and their permission levels are read and written to the job
 An Approve review counts as merge intent only when the reviewer has write access, so a user who cannot merge cannot start the gate by approving.
 Public mode needs no write permission, so a workflow started by a fork pull request cannot change the repository through the gate's token.
 The token is used only to read checks, workflow runs, reviews, and permissions, and in private mode to write the commit status.
+Anyone who can push can add a workflow on any branch that writes the required check with that workflow's token. A required check pinned to GitHub Actions accepts it, so a stolen developer credential can mark a pull request as passed. A repository that needs to prevent this starts the gate from `pull_request_target`, passes a GitHub App token that only base-branch runs can obtain, and pins the required check to that App.
 
 ## Open questions
 

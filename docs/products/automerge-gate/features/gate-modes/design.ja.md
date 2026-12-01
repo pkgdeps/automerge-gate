@@ -174,6 +174,8 @@ public mode では、ワークフローは同じ `pull_request` の activity typ
 
 どちらも、ワークフロー名とプルリクエストの ref を concurrency のグループにし、`cancel-in-progress: true` を付ける。同じプルリクエストでは、新しいイベントが古いポーリング中のジョブを置き換える。
 
+private mode では、`pull_request` の代わりに `pull_request_target` を受けられる。アクションは両者を同じに扱う。`pull_request_target` では `github.ref` が base ブランチになるため、concurrency のグループにはプルリクエストの番号を使う。
+
 ### commit status
 
 private mode の実行処理は、state、context、140文字以内の説明文、ゲートのワークフロー実行の現在の試行へのリンクを付けて status を書く。
@@ -206,6 +208,7 @@ public mode は読み取りの権限だけを必要とする。
 
 Approve レビューでポーリングを始める前に、Approve したレビュアー全員について、権限のエンドポイントで書き込み権限を確かめる。
 public mode は書き込みの権限を持たないため、fork からのプルリクエストが操作できるものによって、ゲートにリポジトリへ書き込ませることはできない。
+`pull_request` と `pull_request_review` では、ゲートはプルリクエストのワークフロー定義で動き、どのブランチのどのワークフローも自分のトークンで同じ status を書ける。`pull_request_target` では定義が base ブランチから来るので、base ブランチの実行だけが取れるトークンを使えば、盗まれた push の認証情報では必須チェックを書けない。ゲートはプルリクエストのコードを checkout しないため、`pull_request_target` でプルリクエストのコードは動かない。
 
 ## デプロイに関する特記事項
 
@@ -255,7 +258,7 @@ public mode はもともとイベントごとにポーリングするので、�
 
 ### `pull_request_target` で fork からのプルリクエストに対応する
 
-あとで検討する案として挙げられていた以外に、評価の記録は残っていない。public mode は、書き込みできるトークンなしで fork からのプルリクエストに対応している。
+public mode は、書き込みできるトークンなしで fork からのプルリクエストに対応している。`pull_request_target` は別の理由で受け付ける。base ブランチ以外のワークフロー定義から必須チェックを書かれないようにするためである。
 
 ## 未決事項
 

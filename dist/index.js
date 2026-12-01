@@ -25748,9 +25748,13 @@ var runPublic = async (deps, inputs) => {
 };
 
 // src/events.ts
-var SUPPORTED_EVENTS = ["pull_request", "pull_request_review"];
+var SUPPORTED_EVENTS = [
+  "pull_request",
+  "pull_request_target",
+  "pull_request_review"
+];
 var isSupportedEvent = (eventName) => SUPPORTED_EVENTS.includes(eventName);
-var unsupportedEventMessage = (eventName) => `automerge-gate only handles pull_request / pull_request_review events; got "${eventName}". Remove this event from the workflow's \`on:\` triggers.`;
+var unsupportedEventMessage = (eventName) => `automerge-gate only handles pull_request / pull_request_target / pull_request_review events; got "${eventName}". Remove this event from the workflow's \`on:\` triggers.`;
 
 // src/index.ts
 var buildContext = () => {

@@ -342,6 +342,40 @@ on:
 - The cost for stacked pull requests is the same as public mode: one polling job per push.
 - To re-run the gate on a stacked pull request, push a commit or re-run the job. Toggling auto-merge does not start the workflow.
 
+## Protecting the required status from forged writes
+
+A required check pinned to GitHub Actions accepts a status written by any workflow's `GITHUB_TOKEN`. Anyone who can push, including an attacker with a stolen developer credential, can add an `on: push` workflow on another branch that writes `automerge-gate/all-passed: success` on a pull request's head commit.
+
+To prevent this in private mode, run the gate from the base branch's workflow definition and write the status with a token that only those runs can obtain:
+
+```yaml
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, auto_merge_enabled]
+
+jobs:
+  gate:
+    # The App's private key is a secret of this environment, which only
+    # the default branch can deploy to. A repository secret would be
+    # readable from a workflow on any branch.
+    environment: automerge-gate
+    concurrency:
+      # github.ref is the base branch under pull_request_target
+      group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    steps:
+      - id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ vars.GATE_APP_ID }}
+          private-key: ${{ secrets.GATE_APP_PRIVATE_KEY }}
+      - uses: pkgdeps/automerge-gate@v5.1.0
+        with:
+          gate-mode: 'private'
+          token: ${{ steps.app-token.outputs.token }}
+```
+
+Then pin `automerge-gate/all-passed` in the ruleset to that App instead of GitHub Actions. The gate does not check out pull request code, so `pull_request_target` runs nothing from the pull request.
 ## Outputs
 
 | name                | description                                    |
@@ -370,7 +404,7 @@ The cases used to verify this on real GitHub are listed in [docs/e2e-test-cases.
 ## Limitations
 
 - **Merge queue (`merge_group`)** is not supported.
-- **Other events**: the gate only handles `pull_request` and `pull_request_review`. Started by any other event (`push`, `pull_request_target`, `merge_group`, ...), the job fails instead of passing without evaluating anything.
+- **Other events**: the gate only handles `pull_request`, `pull_request_target`, and `pull_request_review`. Started by any other event (`push`, `merge_group`, ...), the job fails instead of passing without evaluating anything.
 - **Dead runner / job timeout**: the polling job can be killed before it finishes (its `timeout-minutes` fires, the runner dies, and so on). The gate job's check_run then ends as `failure` or `cancelled`. The required check stays red and merge stays blocked. To retry, disable Auto Merge and enable it again.
 - **CIs that only write legacy commit statuses**: GitHub has two CI reporting APIs. Modern CIs (GitHub Actions, Cloudflare Pages, Codecov) use the check_run / check_suite API. Some older or self-hosted CIs (Atlantis, some Jenkins setups) only use the legacy commit-status API. This action only reads the check_run / check_suite side, so a CI that only writes legacy commit statuses is not aggregated. If you depend on such a CI, add it as a separate required check in your ruleset alongside `automerge-gate/all-passed`.
 

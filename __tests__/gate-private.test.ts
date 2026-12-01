@@ -442,4 +442,46 @@ describe('runPrivate', () => {
 
     expect(postBodies).toHaveLength(0)
   })
+  describe('started by pull_request_target', () => {
+    it('auto_merge_enabled → POST to /statuses as for pull_request', async () => {
+      const postBodies: Array<Record<string, unknown>> = []
+      const postShas: string[] = []
+      captureStatusPosts(postBodies, postShas)
+
+      const deps = buildDeps({
+        eventName: 'pull_request_target',
+        action: 'auto_merge_enabled',
+        pr: {
+          number: 1,
+          head: { sha: 'sha-head' },
+          auto_merge: { enabled_by: { login: 'maintainer' } }
+        }
+      })
+
+      await runPrivate(deps, buildInputs())
+
+      expect(postShas).toEqual(['sha-head'])
+      expect(postBodies[0]).toMatchObject({
+        state: 'success',
+        context: 'automerge-gate/all-passed'
+      })
+    })
+
+    it('synchronize without merge intent → no POST to /statuses', async () => {
+      const postBodies: Array<Record<string, unknown>> = []
+      const postShas: string[] = []
+      captureStatusPosts(postBodies, postShas)
+
+      const deps = buildDeps({
+        eventName: 'pull_request_target',
+        action: 'synchronize',
+        before: 'sha-before',
+        pr: { number: 1, head: { sha: 'sha-head' }, auto_merge: null }
+      })
+
+      await runPrivate(deps, buildInputs())
+
+      expect(postBodies).toHaveLength(0)
+    })
+  })
 })

@@ -174,6 +174,8 @@ In public mode the workflow listens to the same `pull_request` activity types, s
 
 Both use the workflow name and the pull request's ref as the concurrency group with `cancel-in-progress: true`, so a newer event replaces an older polling job for the same pull request.
 
+In private mode the workflow can listen to `pull_request_target` instead of `pull_request`. The action treats both the same. Under `pull_request_target`, `github.ref` is the base branch, so the concurrency group uses the pull request number instead.
+
 ### Commit status
 
 The private runner writes the status with the state, the context, a description of at most 140 characters, and a link to the current attempt of the gate's workflow run.
@@ -206,6 +208,7 @@ The gate does not check who enabled auto-merge; GitHub only lets users who can m
 
 Write access is verified through the permission endpoint for every approving reviewer before an Approve review starts polling.
 Public mode holds no write permission, so nothing a fork pull request controls can make the gate write to the repository.
+Under `pull_request` and `pull_request_review`, the gate runs the workflow definition from the pull request, and any workflow on any branch can write the same status with its own token. Under `pull_request_target`, the definition comes from the base branch, so a token that only base-branch runs can obtain keeps the required check out of reach of a stolen push credential. The gate does not check out pull request code, so `pull_request_target` runs no code from the pull request.
 
 ## Deployment notes
 
@@ -255,7 +258,7 @@ It is not required, because it would make every pull request in the repository p
 
 ### Supporting fork pull requests through `pull_request_target`
 
-No record of an evaluation remains beyond its listing as a later idea. Public mode covers fork pull requests without a write token.
+Public mode covers fork pull requests without a write token. `pull_request_target` is accepted for a different reason: to keep the required check from being written by workflow definitions outside the base branch.
 
 ## Open questions
 
