@@ -201,6 +201,12 @@ Scenario: When the workflow is started by `pull_request_target`, the gate behave
 - When: Auto-merge is enabled on a pull request.
 - Then: The gate polls and reports the verdict as it does for `pull_request.auto_merge_enabled`.
 
+Scenario: When `pull_request_target` is started by a pull request from a fork, the job fails
+
+- Given: The gate workflow listens to `pull_request_target`, in either gate mode.
+- When: A pull request from another repository is opened.
+- Then: The job fails with a message that names the head repository, and nothing is polled or written.
+
 ## KPIs
 
 None. No measurement of this feature is recorded.
@@ -226,6 +232,7 @@ None. No measurement of this feature is recorded.
 A gate that did nothing must not look like a gate that passed: in public mode a job that ends successfully is a passing required check. There is no use for the gate outside pull request events.
 
 `pull_request_target` runs the workflow definition from the base branch. A repository uses it to keep the token that writes the required check away from workflow definitions a pull request or another branch can change.
+Under `pull_request_target`, a pull request from another repository fails the job, and nothing is polled or written. Its token can write, while its CI may wait for approval and report no checks, so a verdict would pass a pull request whose CI never ran.
 
 ### Merge intent decision in private mode
 

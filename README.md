@@ -375,7 +375,7 @@ jobs:
           token: ${{ steps.app-token.outputs.token }}
 ```
 
-Then pin `automerge-gate/all-passed` in the ruleset to that App instead of GitHub Actions. The gate does not check out pull request code, so `pull_request_target` runs nothing from the pull request.
+Then pin `automerge-gate/all-passed` in the ruleset to that App instead of GitHub Actions. Under `pull_request_target`, the gate fails on a pull request from a fork, because the fork's CI may wait for approval and report no checks. Keep `pull_request` for repositories that accept fork pull requests. The gate does not check out pull request code, so `pull_request_target` runs nothing from the pull request.
 ## Outputs
 
 | name                | description                                    |

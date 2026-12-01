@@ -6,7 +6,12 @@ import { runPrivate } from './gate-private.js'
 import { runPublic } from './gate-public.js'
 import { parseReviewState } from './mode.js'
 import type { RunContext, RunDeps, RunEnv } from './run-deps.js'
-import { isSupportedEvent, unsupportedEventMessage } from './events.js'
+import {
+  forkPullRequestTargetMessage,
+  isForkPullRequestTarget,
+  isSupportedEvent,
+  unsupportedEventMessage
+} from './events.js'
 
 const buildContext = (): RunContext | null => {
   const ctx = github.context
@@ -23,6 +28,21 @@ const buildContext = (): RunContext | null => {
   const pr = ctx.payload.pull_request as RunContext['pr'] | undefined
   if (pr === undefined) {
     core.setFailed('pull_request payload is missing')
+    return null
+  }
+  const headRepository = (
+    ctx.payload.pull_request as {
+      head?: { repo?: { full_name?: string } | null }
+    }
+  ).head?.repo?.full_name
+  if (
+    isForkPullRequestTarget(
+      ctx.eventName,
+      headRepository,
+      `${ctx.repo.owner}/${ctx.repo.repo}`
+    )
+  ) {
+    core.setFailed(forkPullRequestTargetMessage(headRepository))
     return null
   }
   const reviewState =

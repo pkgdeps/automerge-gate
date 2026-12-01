@@ -25755,6 +25755,8 @@ var SUPPORTED_EVENTS = [
 ];
 var isSupportedEvent = (eventName) => SUPPORTED_EVENTS.includes(eventName);
 var unsupportedEventMessage = (eventName) => `automerge-gate only handles pull_request / pull_request_target / pull_request_review events; got "${eventName}". Remove this event from the workflow's \`on:\` triggers.`;
+var isForkPullRequestTarget = (eventName, headRepository, repository) => eventName === "pull_request_target" && headRepository !== repository;
+var forkPullRequestTargetMessage = (headRepository) => `automerge-gate does not evaluate a pull request from another repository (${headRepository ?? "deleted repository"}) under pull_request_target, because its CI may not have run. Use pull_request for repositories that accept fork pull requests.`;
 
 // src/index.ts
 var buildContext = () => {
@@ -25767,6 +25769,15 @@ var buildContext = () => {
   const pr = ctx.payload.pull_request;
   if (pr === void 0) {
     core5.setFailed("pull_request payload is missing");
+    return null;
+  }
+  const headRepository = ctx.payload.pull_request.head?.repo?.full_name;
+  if (isForkPullRequestTarget(
+    ctx.eventName,
+    headRepository,
+    `${ctx.repo.owner}/${ctx.repo.repo}`
+  )) {
+    core5.setFailed(forkPullRequestTargetMessage(headRepository));
     return null;
   }
   const reviewState = ctx.eventName === "pull_request_review" ? parseReviewState(
