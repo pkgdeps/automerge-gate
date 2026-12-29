@@ -11,7 +11,7 @@ import {
 import {
   dropReplacedRuns,
   findReplacedSuites,
-  pendingRunsWithoutJobs
+  pendingRunsWithoutUnfinishedJobs
 } from './replaced-runs.js'
 import { applyFilters, hasWorkflowRule } from './filter.js'
 import {
@@ -184,7 +184,7 @@ export const runPrivate = async (
           `ignoring ${r.name} (${r.conclusion ?? r.status}): a newer run of the same workflow replaced it`
         )
       }
-      const waiting = pendingRunsWithoutJobs(
+      const waiting = pendingRunsWithoutUnfinishedJobs(
         workflowRuns,
         allRuns,
         replacedSuites,

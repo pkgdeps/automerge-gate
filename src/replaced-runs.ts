@@ -93,7 +93,7 @@ export const dropReplacedRuns = (
 }
 
 // Returns a pending placeholder for every workflow run on the SHA that
-// has not finished yet but has no check_run so far.
+// has not finished yet but has no unfinished check_run.
 //
 // A workflow run exists as soon as GitHub queues it, but its jobs only
 // show up as check_runs once they are created. A run that was just
@@ -102,22 +102,30 @@ export const dropReplacedRuns = (
 // does not know the run exists and can report success before its jobs
 // appear.
 //
+// The same gap can open in the middle of a run: a job with `needs:` may
+// not be listed yet when the job it depends on has completed. Every
+// check_run of the run is then completed while the run itself is not, so
+// the run's own status decides whether there is more to wait for.
+//
 // Skipped: replaced runs (their verdict comes from the newer run), runs
 // of the gate's own workflow file (the gate would wait for itself), and
-// runs that already have a check_run (the check_runs carry the state).
-export const pendingRunsWithoutJobs = (
+// runs that have an unfinished check_run (it already keeps the gate
+// waiting, unless `ignore-checks` drops it on purpose).
+export const pendingRunsWithoutUnfinishedJobs = (
   workflowRuns: WorkflowRunSummary[],
   checkRuns: AggregatedCheckRun[],
   replacedSuites: Map<number, number>,
   currentWorkflowPath: string | null
 ): AggregatedCheckRun[] => {
-  const suitesWithJobs = new Set(checkRuns.map((r) => r.suite_id))
+  const suitesWithUnfinishedJobs = new Set(
+    checkRuns.filter((r) => r.status !== 'completed').map((r) => r.suite_id)
+  )
   return workflowRuns
     .filter(
       (r) =>
         r.status !== 'completed' &&
         !replacedSuites.has(r.check_suite_id) &&
-        !suitesWithJobs.has(r.check_suite_id) &&
+        !suitesWithUnfinishedJobs.has(r.check_suite_id) &&
         r.path !== currentWorkflowPath
     )
     .map((r) => ({

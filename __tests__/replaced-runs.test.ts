@@ -3,7 +3,7 @@ import type { AggregatedCheckRun } from '../src/filter.js'
 import {
   dropReplacedRuns,
   findReplacedSuites,
-  pendingRunsWithoutJobs,
+  pendingRunsWithoutUnfinishedJobs,
   type WorkflowRunSummary
 } from '../src/replaced-runs.js'
 
@@ -143,7 +143,7 @@ describe('dropReplacedRuns', () => {
   })
 })
 
-describe('pendingRunsWithoutJobs', () => {
+describe('pendingRunsWithoutUnfinishedJobs', () => {
   const ci = '.github/workflows/ci.yml'
   const gate = '.github/workflows/gate.yml'
 
@@ -151,7 +151,7 @@ describe('pendingRunsWithoutJobs', () => {
   // polled while the newer run was queued with no jobs yet, and reported
   // success before that run's jobs appeared.
   it('returns a pending placeholder for an unfinished run with no jobs', () => {
-    const p = pendingRunsWithoutJobs(
+    const p = pendingRunsWithoutUnfinishedJobs(
       [wr(2, 20, ci, 'pull_request', 'queued')],
       [],
       new Map(),
@@ -171,10 +171,22 @@ describe('pendingRunsWithoutJobs', () => {
     ])
   })
 
-  it('skips a run whose jobs already exist', () => {
-    const p = pendingRunsWithoutJobs(
+  it('returns a placeholder for an unfinished run whose listed jobs are all completed', () => {
+    const p = pendingRunsWithoutUnfinishedJobs(
       [wr(2, 20, ci, 'pull_request', 'in_progress')],
-      [cr(1, 20, 'slow', null, 'in_progress')],
+      [cr(1, 20, 'test', 'success')],
+      new Map(),
+      gate
+    )
+    expect(p.map((r) => [r.id, r.name, r.status])).toEqual([
+      [-2, 'ci', 'queued']
+    ])
+  })
+
+  it('skips a run that has an unfinished job', () => {
+    const p = pendingRunsWithoutUnfinishedJobs(
+      [wr(2, 20, ci, 'pull_request', 'in_progress')],
+      [cr(1, 20, 'test', 'success'), cr(2, 20, 'compare', null, 'in_progress')],
       new Map(),
       gate
     )
@@ -182,24 +194,30 @@ describe('pendingRunsWithoutJobs', () => {
   })
 
   it('skips a completed run', () => {
-    const p = pendingRunsWithoutJobs([wr(2, 20)], [], new Map(), gate)
+    const p = pendingRunsWithoutUnfinishedJobs([wr(2, 20)], [], new Map(), gate)
     expect(p).toEqual([])
   })
 
-  it('skips a replaced run', () => {
-    const p = pendingRunsWithoutJobs(
+  it.each([
+    ['no jobs', []],
+    ['only completed jobs', [cr(1, 10, 'slow', 'cancelled')]]
+  ])('skips a replaced run with %s', (_, checkRuns) => {
+    const p = pendingRunsWithoutUnfinishedJobs(
       [wr(1, 10, ci, 'pull_request', 'queued')],
-      [],
+      checkRuns,
       new Map([[10, 20]]),
       gate
     )
     expect(p).toEqual([])
   })
 
-  it("skips the gate's own workflow", () => {
-    const p = pendingRunsWithoutJobs(
+  it.each([
+    ['no jobs', []],
+    ['only completed jobs', [cr(1, 30, 'setup', 'success')]]
+  ])("skips the gate's own workflow with %s", (_, checkRuns) => {
+    const p = pendingRunsWithoutUnfinishedJobs(
       [wr(3, 30, gate, 'pull_request', 'queued')],
-      [],
+      checkRuns,
       new Map(),
       gate
     )

@@ -37,7 +37,7 @@ A poll runs these steps in order.
 1. **Read check runs.** One paginated request lists the check runs of the head commit, asking GitHub for the latest attempt of each. Each result keeps its name, status, conclusion, link, the slug of its GitHub App, and the id of its check suite.
 2. **Read workflow runs.** One paginated request lists the workflow runs of the head commit with their workflow file, event, status, and check suite.
 3. **Drop replaced results.** Workflow runs are grouped by workflow file and event; in each group every run but the newest is replaced. Check runs of replaced runs are dropped according to the replaced-run rules.
-4. **Add runs without jobs.** For each workflow run that is not completed, is not replaced, has no check run yet, and is not a run of the gate's own workflow file, one placeholder check with status `queued` is added. It carries the workflow's name, the run's link, and the workflow file.
+4. **Add runs without unfinished jobs.** For each workflow run that is not completed, is not replaced, has no unfinished check run, and is not a run of the gate's own workflow file, one placeholder check with status `queued` is added. It carries the workflow's name, the run's link, and the workflow file.
 5. **Resolve workflow files.** Only when an `ignore-checks` rule uses `workflow`, each GitHub Actions check run gets the workflow file of its run.
 6. **Apply `ignore-checks`.**
 7. **Exclude the gate's own workflow.**
@@ -50,6 +50,14 @@ GitHub creates a workflow run when it queues it, but the run's jobs become check
 A gate that polls in that gap sees every existing check run passed and would report success before the new run's jobs appear.
 The case is TC-cancel-7 in the [E2E test cases](../../../../e2e-test-cases.md), where a newer run replaces a cancelled one.
 The placeholder makes the queued run visible as a pending check until its real check runs exist.
+
+The same gap can exist inside a run. When a job completes, a later job that depends on it through `needs` may not be listed yet, and every check run of the workflow run is then completed.
+GitHub's documentation does not say that the later job is listed before the earlier one completes, so the gate relies on the workflow run's own status instead: a run that is not completed is waited for even when all of its listed check runs are.
+The accepted cost is that the gate can wait one more poll when the last job has completed and GitHub has not yet marked the run completed.
+
+A run that has an unfinished check run gets no placeholder, because that check run already keeps the verdict pending.
+When `ignore-checks` drops that check run by `name`, the gate does not wait for the run while the job is unfinished. A placeholder there would make the gate wait for a job the user chose to ignore.
+A later job that depends on an ignored job can therefore still be missed while the ignored job runs.
 
 ### Excluding the gate's own workflow
 

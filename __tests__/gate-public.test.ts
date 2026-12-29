@@ -177,6 +177,63 @@ describe('runPublic', () => {
     // otherwise GitHub renders "### Check results" as literal text.
     expect(core.summary.stringify()).toContain('</table>\n\n### Check results')
   })
+  it('waits for a later job that is not listed when the earlier one completes', async () => {
+    const setFailedSpy = vi
+      .spyOn(core, 'setFailed')
+      .mockImplementation(() => {})
+    const outputs: Record<string, string> = {}
+    vi.spyOn(core, 'setOutput').mockImplementation((k, v) => {
+      outputs[k] = String(v)
+    })
+    // `compare` has `needs: test`. Poll 1: `test` passed and `compare` is
+    // not listed yet. Poll 2: `compare` has failed and the run is over.
+    let polls = 0
+    let runListRequests = 0
+    server.use(
+      http.get(`${BASE}/repos/:owner/:repo/commits/:sha/check-runs`, () => {
+        polls++
+        const run = (id: number, name: string, conclusion: string) => ({
+          id,
+          name,
+          app: { slug: 'github-actions' },
+          check_suite: { id: 10 },
+          status: 'completed',
+          conclusion,
+          details_url: ''
+        })
+        const runs = [run(1, 'test', 'success')]
+        if (polls > 1) runs.push(run(2, 'compare', 'failure'))
+        return HttpResponse.json({ total_count: runs.length, check_runs: runs })
+      }),
+      http.get(`${BASE}/repos/:owner/:repo/actions/runs`, () => {
+        runListRequests++
+        return HttpResponse.json({
+          total_count: 1,
+          workflow_runs: [
+            {
+              id: 101,
+              name: 'ci',
+              path: '.github/workflows/ci.yml',
+              event: 'pull_request',
+              status: polls > 1 ? 'completed' : 'in_progress',
+              check_suite_id: 10,
+              html_url: 'https://github.com/o/r/actions/runs/101'
+            }
+          ]
+        })
+      })
+    )
+
+    await runPublic(buildDeps(), buildInputs({ gateMode: 'public' }))
+
+    expect(polls).toBe(2)
+    // One request before polling (permission check) and one per poll.
+    expect(runListRequests).toBe(3)
+    expect(setFailedSpy).toHaveBeenCalledTimes(1)
+    expect(outputs['state']).toBe('failure')
+    expect(outputs['evaluated-checks']).toBe('2')
+  })
+
   describe('cancelled runs replaced by a newer run of the same workflow', () => {
     // Mirrors pkgdeps/automerge-gate-example#44: two pull_request events
     // on one SHA, cancel-in-progress cancelled the first run (suite 10).
