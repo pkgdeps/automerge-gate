@@ -29,7 +29,7 @@ Both runners share the same polling and aggregation and differ only in what happ
 
 The private runner first decides between polling and skipping.
 The decision itself is a pure function of the event, the activity type, the review state, whether auto-merge is enabled, whether an active Approve review from a reviewer with write access exists, and whether the pull request polls as part of a stack.
-The runner gathers those facts, calling the reviews API only when the answer depends on it: on an event that brings a new head commit while auto-merge is off and the pull request does not poll as part of a stack, and on a review event.
+The runner gathers those facts, calling the reviews API only when the answer depends on it: on an event that brings a new head commit or changes a label while auto-merge is off and the pull request does not poll as part of a stack, and on a review event.
 A skip sets the outputs to `skipped` with zero counts, writes the step summary, and returns. Otherwise the runner polls, writes the commit status, sets the outputs, and fails the job when the verdict is `failure`.
 
 The public runner has no decision step.
@@ -64,6 +64,24 @@ Permission results are cached per reviewer within the run, and a "not found" ans
 
 Looking up reviews on each new head commit, and not only on the review event, is what makes an Approve review a lasting signal: the gate keeps polling on later pushes, the same way it does while auto-merge is enabled.
 
+### Why a label change evaluates again
+
+A check can depend on the pull request's labels, for example one that fails until a label is added.
+Its new run changes the result without a new head commit, so none of the events above starts the gate, and the commit status keeps the old verdict.
+`labeled` and `unlabeled` therefore go through the same merge intent decision as a new head commit.
+They are not merge intent themselves, because a label says nothing about whether someone wants to merge.
+
+The workflow's activity types are the switch.
+The event does not reach the gate unless the workflow lists it, so an input would be a second switch for the same choice.
+With that input off and the activity types listed, a label change would cancel a polling job through the concurrency group and then skip, leaving the head commit without a verdict.
+
+The label's name is left to the job condition in the workflow file for the same reason as the review state: the condition is evaluated before a runner starts, while an input would be read only after one has started.
+In private mode a job excluded that way writes nothing and never joins the concurrency group.
+In public mode the condition cannot be used, because the skipped job is itself the required check and GitHub reports it as passing.
+
+The gate and the check's workflow are started by the same event.
+Aggregation reads the workflow runs of the head commit, waits for a run that has no jobs yet, and prefers the newest run of a workflow, so the gate needs no list of the checks that depend on labels.
+
 ### Why a pull request in a stack polls without merge intent
 
 `poll-on-stacked-pull-requests` is a workaround, not a second kind of merge intent.
@@ -75,7 +93,7 @@ Private mode waits for an event that carries merge intent, and for a stack no su
 Enabling auto-merge on a stack is recorded in each pull request's timeline, but GitHub delivers no `auto_merge_enabled` event to workflows, so the gate is never started and the required check stays at "Expected".
 
 Because nothing starts the gate at the moment auto-merge is enabled, the verdict has to be on the head commit beforehand.
-With `poll-on-stacked-pull-requests` on, a pull request whose event carries a `stack` object therefore polls on every event that brings a new head commit and on `stacked`, the same way public mode does.
+With `poll-on-stacked-pull-requests` on, a pull request whose event carries a `stack` object therefore polls on every event that brings a new head commit, on `stacked`, and on a label change the workflow listens to, the same way public mode does.
 `stacked` is needed because the `opened` event has no `stack` object; it is the first event that tells the gate the pull request is in a stack.
 Every pull request in the stack polls, not only the top one, because each pull request in the stack has its own head commit and its own required check.
 
@@ -167,6 +185,7 @@ The workflow file is part of the interface, because it decides which events reac
 
 In private mode the workflow listens to `pull_request` with `opened`, `synchronize`, `reopened`, and `auto_merge_enabled`, and to `pull_request_review` with `submitted`.
 When `poll-on-stacked-pull-requests` is on, the workflow also lists `stacked` among the `pull_request` activity types.
+To evaluate again on label changes, the workflow also lists `labeled` and `unlabeled`; a condition on `github.event.label.name` in the job limits it to some labels.
 A job-level condition lets only approved reviews start the job, so that comment reviews do not start a runner; GitHub's trigger filters cannot select by review state.
 The concurrency group is set on the job, not on the workflow, so a review event filtered out by that condition never joins the group and cannot cancel a polling job.
 
@@ -247,6 +266,11 @@ A check run can carry Markdown and a details link, but GitHub chooses its check 
 Events that arrive after auto-merge was enabled on a stack carry the auto-merge state, so the gate could keep waiting for merge intent and pick it up on the next push.
 It is not done, because no event arrives at the moment auto-merge is enabled, so a stack that gets no further push would never be evaluated.
 In the trial the state was also set only on the top pull request of the stack, so the pull requests below it would need the state of another pull request.
+
+### An input that turns on evaluation on label changes, or lists label names
+
+It would sit next to `poll-on-stacked-pull-requests`, but that input changes whether merge intent is needed, which the workflow file cannot express.
+Here the workflow file already expresses both choices, and setting only one of the two switches would fail silently.
 
 ### Using public mode for repositories that use stacks
 

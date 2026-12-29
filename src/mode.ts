@@ -7,6 +7,15 @@ type HeadShaAction = (typeof HEAD_SHA_ACTIONS)[number]
 export const isHeadShaAction = (a: string): a is HeadShaAction =>
   (HEAD_SHA_ACTIONS as readonly string[]).includes(a)
 
+// `pull_request` activity types for label changes. A check that reads the
+// PR's labels can change its result without a new HEAD SHA, so the gate
+// re-evaluates the SHA under the same merge-intent condition. The
+// workflow's `types` is the opt-in: nothing arrives unless it lists them.
+const LABEL_ACTIONS = ['labeled', 'unlabeled'] as const
+type LabelAction = (typeof LABEL_ACTIONS)[number]
+export const isLabelAction = (a: string): a is LabelAction =>
+  (LABEL_ACTIONS as readonly string[]).includes(a)
+
 // `pull_request` activity type sent when a PR joins a GitHub stack.
 // `opened` never carries `pull_request.stack`, so this is the first
 // event that tells the gate the PR is stacked.
@@ -84,6 +93,11 @@ export type DetermineModeInput = {
    */
   isHeadShaEvent: boolean
   /**
+   * `true` when `action` is `labeled` / `unlabeled`. Use `isLabelAction`
+   * to compute it from the action string.
+   */
+  isLabelEvent: boolean
+  /**
    * `true` when the PR's `auto_merge` field is non-null at the time
    * of the event (i.e. a maintainer has already pressed "Enable auto-
    * merge"). Used as a sticky merge-intent signal across pushes.
@@ -92,7 +106,7 @@ export type DetermineModeInput = {
   /**
    * `true` when the PR currently has at least one active Approve
    * review, determined by re-querying the PR's reviews on each HEAD
-   * SHA event. Makes Approve a sticky merge-intent flag (the gate
+   * SHA or label event. Makes Approve a sticky merge-intent flag (the gate
    * stays polling on subsequent pushes), instead of only firing once
    * on the single `pull_request_review.submitted` event.
    */
@@ -102,7 +116,7 @@ export type DetermineModeInput = {
    * PR belongs to a GitHub stack (`pull_request.stack` is set).
    * GitHub does not deliver `pull_request.auto_merge_enabled` for a
    * stack, so the gate cannot wait for that signal and polls on every
-   * HEAD SHA event and on `stacked` instead.
+   * HEAD SHA or label event and on `stacked` instead.
    */
   isStackPolling: boolean
 }
@@ -126,6 +140,7 @@ export type DetermineModeResult = {
 //      enabled, OR the PR already has an active Approve review. The
 //      Approve case is what makes the gate stay green across pushes
 //      instead of dropping back to pending after each commit.
+//      A label change on such a PR re-evaluates the same HEAD.
 //   3. `pull_request_review` with `state: approved` — a reviewer
 //      Approved, which the action interprets as merge intent. (Teams
 //      whose Approve culture is "LGTM, but not necessarily merge now"
@@ -139,7 +154,7 @@ export type DetermineModeResult = {
 // A PR in a GitHub stack is the exception when the
 // `poll-on-stacked-pull-requests` input is on: enabling auto-merge on a
 // stack delivers no `auto_merge_enabled` event, so there is no signal
-// to wait for. Such a PR polls on every HEAD SHA event and on
+// to wait for. Such a PR polls on every HEAD SHA or label event and on
 // `stacked` (the PR joined a stack), like `gate-mode: public` does.
 export const determineMode = (
   input: DetermineModeInput
@@ -149,6 +164,7 @@ export const determineMode = (
     action,
     reviewState,
     isHeadShaEvent,
+    isLabelEvent,
     isAutoMergeAlreadyEnabled,
     isApproved,
     isStackPolling
@@ -184,28 +200,32 @@ export const determineMode = (
       reason: 'Enable auto-merge clicked (pull_request.auto_merge_enabled)'
     }
   }
-  if (isStackPolling && (isHeadShaEvent || action === STACKED_ACTION)) {
+  if (
+    isStackPolling &&
+    (isHeadShaEvent || isLabelEvent || action === STACKED_ACTION)
+  ) {
     return {
       mode: 'polling',
       reason: `PR is in a stack and poll-on-stacked-pull-requests is on (action=${action}) — auto-merge on a stack sends no auto_merge_enabled event, so polling without waiting for merge intent`
     }
   }
-  if (isHeadShaEvent) {
+  if (isHeadShaEvent || isLabelEvent) {
+    const what = isLabelEvent ? 'label changed' : 'new HEAD landed'
     if (isAutoMergeAlreadyEnabled) {
       return {
         mode: 'polling',
-        reason: `new HEAD landed (action=${action}) while auto-merge is already enabled — re-evaluating`
+        reason: `${what} (action=${action}) while auto-merge is already enabled — re-evaluating`
       }
     }
     if (isApproved) {
       return {
         mode: 'polling',
-        reason: `new HEAD landed (action=${action}) on a PR that already has an active Approve review — re-evaluating`
+        reason: `${what} (action=${action}) on a PR that already has an active Approve review — re-evaluating`
       }
     }
     return {
       mode: 'skip',
-      reason: `new HEAD landed (action=${action}); no merge intent (auto-merge off, no active Approve)`
+      reason: `${what} (action=${action}); no merge intent (auto-merge off, no active Approve)`
     }
   }
   return {

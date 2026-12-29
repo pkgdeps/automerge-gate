@@ -27,7 +27,7 @@ inputs:
     required: false
     default: '[]'
   poll-on-stacked-pull-requests:
-    description: 'gate-mode: private only. "true" = a pull request that belongs to a GitHub stack polls on every opened / synchronize / reopened / stacked event, without waiting for merge intent. Enabling auto-merge on a stack does not deliver pull_request.auto_merge_enabled, so the gate has no event to wait for. Add "stacked" to on.pull_request.types when you turn this on. Ignored when gate-mode: public (it always polls).'
+    description: 'gate-mode: private only. "true" = a pull request that belongs to a GitHub stack polls on every opened / synchronize / reopened / stacked event (and labeled / unlabeled when the workflow lists them), without waiting for merge intent. Enabling auto-merge on a stack does not deliver pull_request.auto_merge_enabled, so the gate has no event to wait for. Add "stacked" to on.pull_request.types when you turn this on. Ignored when gate-mode: public (it always polls).'
     required: false
     default: 'false'
   token:

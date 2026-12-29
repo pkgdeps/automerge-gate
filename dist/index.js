@@ -25209,6 +25209,8 @@ var writeCommitStatus = async (octokit, input, retryOptions = {
 // src/mode.ts
 var HEAD_SHA_ACTIONS = ["opened", "synchronize", "reopened"];
 var isHeadShaAction = (a) => HEAD_SHA_ACTIONS.includes(a);
+var LABEL_ACTIONS = ["labeled", "unlabeled"];
+var isLabelAction = (a) => LABEL_ACTIONS.includes(a);
 var STACKED_ACTION = "stacked";
 var KNOWN_REVIEW_STATES = [
   "approved",
@@ -25227,6 +25229,7 @@ var determineMode = (input) => {
     action,
     reviewState,
     isHeadShaEvent,
+    isLabelEvent,
     isAutoMergeAlreadyEnabled,
     isApproved,
     isStackPolling
@@ -25255,28 +25258,29 @@ var determineMode = (input) => {
       reason: "Enable auto-merge clicked (pull_request.auto_merge_enabled)"
     };
   }
-  if (isStackPolling && (isHeadShaEvent || action === STACKED_ACTION)) {
+  if (isStackPolling && (isHeadShaEvent || isLabelEvent || action === STACKED_ACTION)) {
     return {
       mode: "polling",
       reason: `PR is in a stack and poll-on-stacked-pull-requests is on (action=${action}) \u2014 auto-merge on a stack sends no auto_merge_enabled event, so polling without waiting for merge intent`
     };
   }
-  if (isHeadShaEvent) {
+  if (isHeadShaEvent || isLabelEvent) {
+    const what = isLabelEvent ? "label changed" : "new HEAD landed";
     if (isAutoMergeAlreadyEnabled) {
       return {
         mode: "polling",
-        reason: `new HEAD landed (action=${action}) while auto-merge is already enabled \u2014 re-evaluating`
+        reason: `${what} (action=${action}) while auto-merge is already enabled \u2014 re-evaluating`
       };
     }
     if (isApproved) {
       return {
         mode: "polling",
-        reason: `new HEAD landed (action=${action}) on a PR that already has an active Approve review \u2014 re-evaluating`
+        reason: `${what} (action=${action}) on a PR that already has an active Approve review \u2014 re-evaluating`
       };
     }
     return {
       mode: "skip",
-      reason: `new HEAD landed (action=${action}); no merge intent (auto-merge off, no active Approve)`
+      reason: `${what} (action=${action}); no merge intent (auto-merge off, no active Approve)`
     };
   }
   return {
@@ -25467,14 +25471,16 @@ var runPrivate = async (deps, inputs) => {
     runAttempt
   });
   const isHeadShaEvent = isHeadShaAction(action);
+  const isLabelEvent = isLabelAction(action);
   const isStackPolling = inputs.pollOnStackedPullRequests && pr.stack !== void 0 && pr.stack !== null;
-  const needsApprovalLookup = isHeadShaEvent && pr.auto_merge === null && !isStackPolling || eventName === "pull_request_review";
+  const needsApprovalLookup = (isHeadShaEvent || isLabelEvent) && pr.auto_merge === null && !isStackPolling || eventName === "pull_request_review";
   const isApproved = needsApprovalLookup ? await hasActiveApproval(octokit, owner, repo, pr.number) : false;
   const { mode, reason } = determineMode({
     eventName,
     action,
     reviewState,
     isHeadShaEvent,
+    isLabelEvent,
     isAutoMergeAlreadyEnabled: pr.auto_merge !== null,
     isApproved,
     isStackPolling

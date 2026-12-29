@@ -211,7 +211,7 @@ Open Settings → General → Pull Requests and tick **Allow auto-merge**. Witho
 | `context`               | no       | `automerge-gate/all-passed` | Aggregated commit status context. **`gate-mode: private` only** — must match the required check in your ruleset. Ignored when `gate-mode: public` (the job name is the signal).                                                                                                                                      |
 | `poll-interval-seconds` | no       | `30`                        | How often to re-fetch check status                                                                                                                                                                                                                                                                                   |
 | `ignore-checks`         | no       | `[]`                        | JSONC array of rules to exclude check_runs from aggregation. Each rule is `{ app?, workflow?, name? }`; fields are AND-evaluated and every field is a glob (`*` / `?`). See [Examples](#examples).                                                                                                                   |
-| `poll-on-stacked-pull-requests` | no  | `false`                     | **`gate-mode: private` only.** `true` = a pull request in a GitHub stack polls on every `opened` / `synchronize` / `reopened` / `stacked` event, without waiting for merge intent. See [Stacked pull requests](#stacked-pull-requests). Ignored when `gate-mode: public` (it always polls). |
+| `poll-on-stacked-pull-requests` | no  | `false`                     | **`gate-mode: private` only.** `true` = a pull request in a GitHub stack polls on every `opened` / `synchronize` / `reopened` / `stacked` event (and `labeled` / `unlabeled` when the workflow lists them), without waiting for merge intent. See [Stacked pull requests](#stacked-pull-requests). Ignored when `gate-mode: public` (it always polls). |
 | `token`                 | no       | `${{ github.token }}`       | GitHub token used to read checks and, in `gate-mode: private`, write the aggregated commit status. The status is attributed to this token's identity, so a GitHub App installation token makes that App the source of the status. See [Security model](#security-model). |
 
 There is **no `timeout-seconds` input on purpose** — timeout is delegated entirely to the job's `timeout-minutes` so there's a single source of truth. See the IMPORTANT note in the Usage section above.
@@ -312,6 +312,37 @@ The command covers **check_runs only** — the data source `ignore-checks` filte
     gate-mode: 'private'
     poll-interval-seconds: '10'
 ```
+
+## Re-evaluate on label changes
+
+Some checks depend on the pull request's labels, for example a job that fails until a label is added. Adding the label does not create a new commit, so by default the gate does not start again and the required check keeps the old result.
+
+To re-evaluate, add `labeled` and `unlabeled` to the gate workflow's activity types and list the labels your checks depend on in the job's `if:`. There is no action input for this; the workflow file is the opt-in. In private mode:
+
+```yaml
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, auto_merge_enabled, labeled, unlabeled]
+  pull_request_review:
+    types: [submitted]
+
+jobs:
+  gate:
+    if: >-
+      (github.event_name != 'pull_request_review' ||
+       github.event.review.state == 'approved') &&
+      (!github.event.label.name ||
+       contains(fromJSON('["breaking-change-approved", "skip-changelog"]'), github.event.label.name))
+```
+
+- `github.event.label` exists only on `labeled` / `unlabeled` events, so the other events pass the label condition. List only `labeled` or only `unlabeled` in `types` to react to one of them.
+- Other labels skip the job, so they do not start a runner or cancel a gate that is already polling. Without the label condition, every label change starts the gate job, including labels added by bots.
+- The check's own workflow must listen to `labeled` / `unlabeled` too. The gate waits for its new run and uses that result (see [Cancelled runs replaced by a newer run](#cancelled-runs-replaced-by-a-newer-run)).
+- A label is not merge intent. The gate polls only when Auto Merge is enabled or a write-permission Approve is active, and skips otherwise.
+- The list is inline because GitHub does not make [`env` available in a job's `if:`](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#context-availability). To keep it outside the workflow file, store the JSON array in a repository variable and use `fromJSON(vars.GATE_LABELS)`.
+
+> [!WARNING]
+> Do not filter labels with `if:` in public mode. The gate job itself is the required check there, and GitHub reports a skipped job as passing. Public mode already polls on every listed event, so adding the activity types is enough.
 
 ## Stacked pull requests
 

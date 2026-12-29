@@ -15,6 +15,7 @@ The parent Product is [automerge-gate](../../product.md).
 - The events the gate accepts.
 - In private mode, deciding between polling and skipping from merge intent.
 - In private mode, polling a pull request in a stack without waiting for merge intent, when the `poll-on-stacked-pull-requests` input is on.
+- In private mode, evaluating the same head commit again when a label is added or removed, when the workflow listens to those activity types.
 - Reporting the aggregated verdict to the required check in each mode.
 
 ### Out of scope
@@ -98,6 +99,42 @@ Scenario: When a review that is not an Approve is submitted, the gate skips
 - Given: The gate runs in private mode.
 - When: A reviewer submits a comment review or a request for changes.
 - Then: The gate job succeeds without polling, and no commit status is written.
+
+### Evaluate again when a label changes
+
+As a maintainer whose checks read pull request labels, I want adding or removing a label to start the gate again so that the required check follows the new results without a push or a manual re-run.
+
+**Acceptance criteria:**
+
+Scenario: When a label makes a failed check pass, the commit status changes to success
+
+- Given: The gate runs in private mode, the workflow listens to `labeled`, auto-merge is enabled, and the head commit has a `failure` commit status because one check fails until a label is added.
+- When: A maintainer adds the label, and the check's workflow, which also listens to `labeled`, passes in its new run.
+- Then: The gate waits for the new run and writes a `success` commit status on the same head commit.
+
+Scenario: When removing a label makes a check fail, the commit status changes to failure
+
+- Given: The gate runs in private mode, the workflow listens to `unlabeled`, the pull request has an active Approve review from a reviewer with write access, and the head commit has a `success` commit status.
+- When: A maintainer removes a label, and the check's workflow, which also listens to `unlabeled`, fails in its new run.
+- Then: The gate writes a `failure` commit status on the same head commit.
+
+Scenario: When a label is added without merge intent, the gate skips
+
+- Given: The gate runs in private mode, the workflow listens to `labeled`, auto-merge is off, and the pull request has no active Approve review from a reviewer with write access.
+- When: A label is added to the pull request.
+- Then: The gate job succeeds without polling, and no commit status is written.
+
+Scenario: When a label is added while the gate is polling, the new run takes over
+
+- Given: The gate runs in private mode and is polling, auto-merge is enabled, and the workflow listens to `labeled` and cancels an older run for the same pull request.
+- When: A label is added to the pull request.
+- Then: The older gate job is cancelled, and the new one polls and writes the commit status.
+
+Scenario: When the workflow does not listen to label changes, a label does not start the gate
+
+- Given: The gate runs in private mode, and the workflow lists neither `labeled` nor `unlabeled`.
+- When: A label is added to the pull request.
+- Then: The gate does not start, and the commit status on the head commit does not change.
 
 ### Gate pull requests in a stack
 
@@ -234,10 +271,10 @@ A gate that did nothing must not look like a gate that passed: in public mode a 
 | Event | Condition | Result |
 | --- | --- | --- |
 | `pull_request` with `auto_merge_enabled` | Always | Poll |
-| `pull_request` with `opened`, `synchronize`, `reopened`, or `stacked` | `poll-on-stacked-pull-requests` is on and the pull request is in a stack | Poll |
-| `pull_request` with `opened`, `synchronize`, or `reopened` | Auto-merge is enabled | Poll |
-| `pull_request` with `opened`, `synchronize`, or `reopened` | Auto-merge is off and an active Approve review from a reviewer with write access exists | Poll |
-| `pull_request` with `opened`, `synchronize`, or `reopened` | Neither | Skip |
+| `pull_request` with `opened`, `synchronize`, `reopened`, `labeled`, `unlabeled`, or `stacked` | `poll-on-stacked-pull-requests` is on and the pull request is in a stack | Poll |
+| `pull_request` with `opened`, `synchronize`, `reopened`, `labeled`, or `unlabeled` | Auto-merge is enabled | Poll |
+| `pull_request` with `opened`, `synchronize`, `reopened`, `labeled`, or `unlabeled` | Auto-merge is off and an active Approve review from a reviewer with write access exists | Poll |
+| `pull_request` with `opened`, `synchronize`, `reopened`, `labeled`, or `unlabeled` | Neither | Skip |
 | `pull_request` with any other activity type, including `stacked` when the row above does not apply | Always | Skip |
 | `pull_request_review` with `submitted` and state `approved` | An active Approve review from a reviewer with write access exists | Poll |
 | `pull_request_review` with `submitted` and state `approved` | No such review exists | Skip |
@@ -253,13 +290,22 @@ A pull request is in a stack when the event's pull request carries a `stack` obj
 GitHub sets it from the `stacked` activity type onward; an `opened` event never carries it, because a pull request joins a stack after it is created.
 
 `poll-on-stacked-pull-requests` is `true` or `false`, and the default is `false`. Any other value fails the job before anything else happens.
-When it is on, every pull request in a stack polls on `opened`, `synchronize`, `reopened`, and `stacked`, whether or not merge intent exists, and the reviews are not read for those events.
+When it is on, every pull request in a stack polls on `opened`, `synchronize`, `reopened`, and `stacked`, whether or not merge intent exists. It also polls on `labeled` and `unlabeled` when the workflow listens to them. The reviews are not read for these events.
 Review events are decided the same way as for a pull request outside a stack.
 Pull requests outside a stack are not affected by the input.
 
 The workflow has to list `stacked` among its `pull_request` activity types. Without it, a pull request that joins a stack and gets no further push is never evaluated.
 
 To evaluate a pull request in a stack again, a maintainer pushes a commit or re-runs the gate job. Enabling auto-merge on the stack does not start the workflow.
+
+##### Label changes
+
+Evaluating on a label change is off unless the workflow lists `labeled`, `unlabeled`, or both among its `pull_request` activity types. The gate has no input for it.
+Each listed label change on a pull request with merge intent starts a gate job that holds a runner until the checks finish, so only repositories whose checks depend on labels need it.
+
+The gate does not look at the label's name. A repository that wants to react only to some labels sets a condition on the gate job in the workflow file. A job excluded by that condition uses no runner and leaves the commit status as it is.
+
+A check whose result depends on a label has to run on the label change too. The gate waits for its new run, and [Check aggregation](../check-aggregation/requirements.md) decides which run's result counts. The gate needs no list of such checks.
 
 ##### Active Approve review
 
@@ -333,7 +379,7 @@ The job's `name:` must equal the required check in the ruleset. The `context` in
 
 ##### No merge intent decision
 
-Public mode does not look at auto-merge, reviews, or stacks. Every accepted event polls, including a `pull_request_review` event if the workflow listens to it. The `poll-on-stacked-pull-requests` input is ignored.
+Public mode does not look at auto-merge, reviews, or stacks. Every accepted event polls, including a `pull_request_review` event or a label change if the workflow listens to it. The gate job must not be limited to some labels with a job condition, because GitHub reports a skipped job as a passing required check. The `poll-on-stacked-pull-requests` input is ignored.
 
 ## Data requirements
 

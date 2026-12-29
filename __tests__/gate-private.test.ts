@@ -201,6 +201,121 @@ describe('runPrivate', () => {
     })
   })
 
+  describe('label change', () => {
+    const useReviews = (state: 'APPROVED' | null): void => {
+      server.use(
+        http.get(`${BASE}/repos/:owner/:repo/pulls/:n/reviews`, () =>
+          HttpResponse.json(
+            state === null
+              ? []
+              : [
+                  {
+                    state,
+                    submitted_at: '2026-05-06T00:00:00Z',
+                    user: { login: 'reviewer' },
+                    author_association: 'MEMBER'
+                  }
+                ]
+          )
+        ),
+        http.get(
+          `${BASE}/repos/:owner/:repo/collaborators/:u/permission`,
+          ({ params }) =>
+            HttpResponse.json({
+              permission: 'write',
+              role_name: 'write',
+              user: { login: params.u as string }
+            })
+        )
+      )
+    }
+
+    it('labeled with auto-merge on → the newer run of the check decides, POST success', async () => {
+      const postBodies: Array<Record<string, unknown>> = []
+      const postShas: string[] = []
+      captureStatusPosts(postBodies, postShas)
+      const checkRun = (id: number, suite: number, conclusion: string) => ({
+        id,
+        name: 'needs-label',
+        status: 'completed',
+        conclusion,
+        details_url: null,
+        app: { slug: 'github-actions' },
+        check_suite: { id: suite }
+      })
+      const workflowRun = (id: number, suite: number) => ({
+        id,
+        name: 'labels',
+        path: '.github/workflows/labels.yaml',
+        event: 'pull_request',
+        status: 'completed',
+        check_suite_id: suite,
+        html_url: `https://github.com/o/r/actions/runs/${id}`
+      })
+      server.use(
+        http.get(`${BASE}/repos/:owner/:repo/commits/:ref/check-runs`, () =>
+          HttpResponse.json({
+            total_count: 2,
+            check_runs: [checkRun(1, 10, 'failure'), checkRun(2, 20, 'success')]
+          })
+        ),
+        http.get(`${BASE}/repos/:owner/:repo/actions/runs`, () =>
+          HttpResponse.json({
+            total_count: 2,
+            workflow_runs: [workflowRun(100, 10), workflowRun(200, 20)]
+          })
+        )
+      )
+
+      const deps = buildDeps({
+        eventName: 'pull_request',
+        action: 'labeled',
+        pr: {
+          number: 1,
+          head: { sha: 'sha-head' },
+          auto_merge: { enabled_by: { login: 'maintainer' } }
+        }
+      })
+
+      await runPrivate(deps, buildInputs())
+
+      expect(postShas).toEqual(['sha-head'])
+      expect(postBodies[0]).toMatchObject({ state: 'success' })
+    })
+
+    it('unlabeled with auto-merge off and an active Approve → POST to /statuses', async () => {
+      const postShas: string[] = []
+      captureStatusPosts([], postShas)
+      useReviews('APPROVED')
+
+      const deps = buildDeps({
+        eventName: 'pull_request',
+        action: 'unlabeled',
+        pr: { number: 1, head: { sha: 'sha-head' }, auto_merge: null }
+      })
+
+      await runPrivate(deps, buildInputs())
+
+      expect(postShas).toEqual(['sha-head'])
+    })
+
+    it('labeled without merge intent → no POST', async () => {
+      const postBodies: Array<Record<string, unknown>> = []
+      captureStatusPosts(postBodies, [])
+      useReviews(null)
+
+      const deps = buildDeps({
+        eventName: 'pull_request',
+        action: 'labeled',
+        pr: { number: 1, head: { sha: 'sha-head' }, auto_merge: null }
+      })
+
+      await runPrivate(deps, buildInputs())
+
+      expect(postBodies).toHaveLength(0)
+    })
+  })
+
   describe('stacked pull request', () => {
     const stack = { number: 50, position: 1, size: 2 }
     const captureReviewLookups = (): { count: number } => {

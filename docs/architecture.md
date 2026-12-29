@@ -90,6 +90,7 @@ rejection.
 | `check_run.completed`                                           | fires when a run ends      | rejected              | same recursion guard                                                                                                       |
 | `workflow_run`                                                  | fires when a workflow ends | rejected              | more indirect than `pull_request` events with no offsetting benefit                                                        |
 | `pull_request` (opened/synchronize/reopened/auto_merge_enabled) | standard PR events         | **adopted**           | reliable, covers all user-driven events                                                                                    |
+| `pull_request` (labeled/unlabeled)                              | fires on label changes     | **adopted (opt-in)**  | only when the workflow lists them; needed when a check depends on labels                                                  |
 | `pull_request_review` (submitted)                               | fires on review submission | **adopted (private)** | used as a merge-intent signal via Approve                                                                                  |
 | `status`                                                        | fires on commit status     | rejected              | risk of recursion if we ever write a status from the gate                                                                  |
 
