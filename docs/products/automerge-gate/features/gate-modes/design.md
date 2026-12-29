@@ -80,7 +80,7 @@ In private mode a job excluded that way writes nothing and never joins the concu
 In public mode the condition cannot be used, because the skipped job is itself the required check and GitHub reports it as passing.
 
 The gate and the check's workflow are started by the same event.
-Aggregation reads the workflow runs of the head commit, waits for a run that has no jobs yet, and prefers the newest run of a workflow, so the gate needs no list of the checks that depend on labels.
+Aggregation reads the workflow runs of the head commit, waits for a run that has not finished, and prefers the newest run of a workflow, so the gate needs no list of the checks that depend on labels.
 
 ### Why a pull request in a stack polls without merge intent
 

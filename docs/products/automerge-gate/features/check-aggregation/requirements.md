@@ -68,6 +68,12 @@ Scenario: When a workflow run has started but has no jobs yet, the gate waits fo
 - When: The gate polls.
 - Then: The gate counts the workflow run as one pending check and keeps polling until its jobs appear and finish.
 
+Scenario: When a later job of an unfinished workflow run is not listed yet, the gate waits for it
+
+- Given: A workflow has the job `compare` with `needs: test`. `test` has passed, `compare` has no check run yet, the workflow run has not finished, and every other check run has passed.
+- When: The gate polls.
+- Then: The gate counts the workflow run as one pending check and keeps polling until `compare` appears and finishes.
+
 ### Do not wait for the gate itself
 
 As a maintainer, I want the gate to leave its own workflow out so that it does not wait for itself.
@@ -136,7 +142,8 @@ None. No measurement of this feature is recorded.
 
 The list starts from every check run on the head commit, from GitHub Actions and from GitHub Apps alike.
 When a check run was re-run, only its latest attempt is used.
-Each workflow run on the head commit that has not finished and has no check runs yet adds one pending check named after the workflow.
+Each workflow run on the head commit that has not finished and has no unfinished check run adds one pending check named after the workflow.
+This covers a run that has no check runs yet and a run whose check runs so far have all completed.
 
 ##### Exclusions
 
@@ -144,7 +151,7 @@ The following are removed, in this order.
 
 1. Results of a replaced run that the feature "Cancelled runs replaced by a newer run" ignores.
 2. Checks that match an `ignore-checks` rule.
-3. Check runs from GitHub Actions that belong to the gate's own workflow file, from the current run and from earlier runs on the same commit. A workflow run of the gate's own workflow file that has no jobs yet is not added as a pending check either.
+3. Check runs from GitHub Actions that belong to the gate's own workflow file, from the current run and from earlier runs on the same commit. A workflow run of the gate's own workflow file is not added as a pending check either.
 
 ##### Not evaluated
 

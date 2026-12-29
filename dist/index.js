@@ -25033,10 +25033,12 @@ var dropReplacedRuns = (runs, replacedSuites) => {
   }
   return { kept, dropped };
 };
-var pendingRunsWithoutJobs = (workflowRuns, checkRuns, replacedSuites, currentWorkflowPath) => {
-  const suitesWithJobs = new Set(checkRuns.map((r) => r.suite_id));
+var pendingRunsWithoutUnfinishedJobs = (workflowRuns, checkRuns, replacedSuites, currentWorkflowPath) => {
+  const suitesWithUnfinishedJobs = new Set(
+    checkRuns.filter((r) => r.status !== "completed").map((r) => r.suite_id)
+  );
   return workflowRuns.filter(
-    (r) => r.status !== "completed" && !replacedSuites.has(r.check_suite_id) && !suitesWithJobs.has(r.check_suite_id) && r.path !== currentWorkflowPath
+    (r) => r.status !== "completed" && !replacedSuites.has(r.check_suite_id) && !suitesWithUnfinishedJobs.has(r.check_suite_id) && r.path !== currentWorkflowPath
   ).map((r) => ({
     id: -r.id,
     name: r.name,
@@ -25525,7 +25527,7 @@ var runPrivate = async (deps, inputs) => {
           `ignoring ${r.name} (${r.conclusion ?? r.status}): a newer run of the same workflow replaced it`
         );
       }
-      const waiting = pendingRunsWithoutJobs(
+      const waiting = pendingRunsWithoutUnfinishedJobs(
         workflowRuns,
         allRuns,
         replacedSuites,
@@ -25664,7 +25666,7 @@ var runPublic = async (deps, inputs) => {
           `ignoring ${r.name} (${r.conclusion ?? r.status}): a newer run of the same workflow replaced it`
         );
       }
-      const waiting = pendingRunsWithoutJobs(
+      const waiting = pendingRunsWithoutUnfinishedJobs(
         workflowRuns,
         all,
         replacedSuites,
