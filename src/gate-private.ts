@@ -21,7 +21,7 @@ import {
 } from './self-exclusion.js'
 import { pollUntilComplete } from './polling.js'
 import { buildTargetUrl, writeCommitStatus } from './commit-status.js'
-import { determineMode, isHeadShaAction } from './mode.js'
+import { determineMode, isHeadShaAction, isLabelAction } from './mode.js'
 import { hasActiveApproval } from './review-status.js'
 import {
   formatCheckResults,
@@ -95,8 +95,8 @@ export const runPrivate = async (
   // (= polling), not fall through to skip. We query review state to
   // see if any Approve is still active. Two cases need this lookup:
   //
-  //   - HEAD SHA event with auto-merge off — to detect a previously
-  //     standing Approve and stay polling on new pushes.
+  //   - HEAD SHA or label event with auto-merge off — to detect a
+  //     previously standing Approve and stay polling.
   //   - pull_request_review.submitted — to verify the reviewer has
   //     write access. The webhook payload's author_association is
   //     not a reliable proxy: a read-only COLLABORATOR has the same
@@ -105,6 +105,7 @@ export const runPrivate = async (
   // auto_merge_enabled doesn't need this lookup (auto-merge is a
   // sufficient merge-intent signal on its own).
   const isHeadShaEvent = isHeadShaAction(action)
+  const isLabelEvent = isLabelAction(action)
   // `pr.stack` is absent on hosts without stacked pull requests.
   const isStackPolling =
     inputs.pollOnStackedPullRequests &&
@@ -113,7 +114,9 @@ export const runPrivate = async (
   // A stacked PR polls regardless of merge intent, so the Approve
   // lookup would not change the outcome.
   const needsApprovalLookup =
-    (isHeadShaEvent && pr.auto_merge === null && !isStackPolling) ||
+    ((isHeadShaEvent || isLabelEvent) &&
+      pr.auto_merge === null &&
+      !isStackPolling) ||
     eventName === 'pull_request_review'
   const isApproved = needsApprovalLookup
     ? await hasActiveApproval(octokit, owner, repo, pr.number)
@@ -124,6 +127,7 @@ export const runPrivate = async (
     action,
     reviewState,
     isHeadShaEvent,
+    isLabelEvent,
     isAutoMergeAlreadyEnabled: pr.auto_merge !== null,
     isApproved,
     isStackPolling

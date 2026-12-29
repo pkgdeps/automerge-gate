@@ -44,7 +44,7 @@ Added for [#41](https://github.com/pkgdeps/automerge-gate/pull/41) / [#42](https
 
 ## Failed jobs in a run replaced by a newer run
 
-TC-label-1 and 2 run in [automerge-gate-example#46](https://github.com/pkgdeps/automerge-gate-example/pull/46) with a `label-probe` workflow (`pull_request` with `labeled` / `unlabeled`): job `breaking` fails unless the PR has the `probe-ok` label, and is skipped via `if:` when it has `probe-skip`. The gate does not evaluate on `labeled`, so each case enables Auto Merge after the label is added.
+TC-label-1 and 2 run in [automerge-gate-example#46](https://github.com/pkgdeps/automerge-gate-example/pull/46) with a `label-probe` workflow (`pull_request` with `labeled` / `unlabeled`): job `breaking` fails unless the PR has the `probe-ok` label, and is skipped via `if:` when it has `probe-skip`. The gate did not evaluate on `labeled` when these cases ran, so each case enables Auto Merge after the label is added.
 
 | Case | Steps | Expected | Last run |
 | --- | --- | --- | --- |

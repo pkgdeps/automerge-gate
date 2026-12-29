@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import {
   determineMode,
   isHeadShaAction,
+  isLabelAction,
   type DetermineModeInput
 } from '../src/mode.js'
 
@@ -12,6 +13,7 @@ const input = (
   action: 'opened',
   reviewState: null,
   isHeadShaEvent: false,
+  isLabelEvent: false,
   isAutoMergeAlreadyEnabled: false,
   isApproved: false,
   isStackPolling: false,
@@ -30,6 +32,19 @@ describe('isHeadShaAction', () => {
     'rejects "%s"',
     (action) => {
       expect(isHeadShaAction(action)).toBe(false)
+    }
+  )
+})
+
+describe('isLabelAction', () => {
+  it.each(['labeled', 'unlabeled'])('recognises "%s"', (action) => {
+    expect(isLabelAction(action)).toBe(true)
+  })
+
+  it.each(['opened', 'auto_merge_enabled', 'stacked', ''])(
+    'rejects "%s"',
+    (action) => {
+      expect(isLabelAction(action)).toBe(false)
     }
   )
 })
@@ -90,6 +105,38 @@ describe('determineMode', () => {
     })
   })
 
+  describe.each(['labeled', 'unlabeled'])('%s', (action) => {
+    it('auto-merge already enabled → polling', () => {
+      const result = determineMode(
+        input({ action, isLabelEvent: true, isAutoMergeAlreadyEnabled: true })
+      )
+      expect(result.mode).toBe('polling')
+      expect(result.reason).toMatch(/label changed.*auto-merge is already/)
+    })
+
+    it('active Approve → polling', () => {
+      const result = determineMode(
+        input({ action, isLabelEvent: true, isApproved: true })
+      )
+      expect(result.mode).toBe('polling')
+      expect(result.reason).toMatch(/label changed.*active Approve review/)
+    })
+
+    it('no merge intent → skip', () => {
+      const result = determineMode(input({ action, isLabelEvent: true }))
+      expect(result.mode).toBe('skip')
+      expect(result.reason).toMatch(/label changed.*no merge intent/)
+    })
+
+    it('PR in a stack with the option on → polling', () => {
+      const result = determineMode(
+        input({ action, isLabelEvent: true, isStackPolling: true })
+      )
+      expect(result.mode).toBe('polling')
+      expect(result.reason).toMatch(/PR is in a stack/)
+    })
+  })
+
   describe('stacked pull request (poll-on-stacked-pull-requests on)', () => {
     it.each(['opened', 'synchronize', 'reopened'])(
       '%s without auto-merge or approval → polling',
@@ -116,9 +163,9 @@ describe('determineMode', () => {
       expect(result.reason).toMatch(/unsupported activity/)
     })
 
-    it('an activity that is neither a HEAD SHA event nor stacked → skip', () => {
+    it('an activity that is not a HEAD SHA, label, or stacked event → skip', () => {
       const result = determineMode(
-        input({ action: 'labeled', isStackPolling: true })
+        input({ action: 'edited', isStackPolling: true })
       )
       expect(result.mode).toBe('skip')
     })

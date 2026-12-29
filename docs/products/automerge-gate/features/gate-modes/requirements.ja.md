@@ -15,6 +15,7 @@ public mode は、起動したイベントごとに評価し、判定をゲー�
 - ゲートが受け付けるイベント。
 - private mode で、マージの意思からポーリングするかスキップするかを決めること。
 - private mode で、`poll-on-stacked-pull-requests` 入力が有効なとき、スタック内のプルリクエストをマージの意思を待たずにポーリングすること。
+- private mode で、ワークフローがラベルの付け外しを受けているとき、同じ先頭コミットをもう一度評価すること。
 - それぞれのモードで、集約した判定を必須チェックへ報告すること。
 
 ### スコープ外
@@ -98,6 +99,42 @@ Scenario: Approve ではないレビューが送信された場合、ゲート�
 - Given: ゲートは private mode で動いている。
 - When: レビュアーがコメントのレビュー、または変更要求を送信する。
 - Then: ゲートのジョブはポーリングせずに成功し、commit status は書かれない。
+
+### ラベルが変わったときにもう一度評価する
+
+プルリクエストのラベルを読むチェックを持つリポジトリのメンテナとして、ラベルの付け外しでゲートをもう一度起動してほしい。push や手での再実行をしなくても、必須チェックが新しい結果に追従するようにするためである。
+
+**受け入れ条件:**
+
+Scenario: 失敗していたチェックがラベルによって通った場合、commit status は success に変わる
+
+- Given: ゲートは private mode で動いており、ワークフローは `labeled` を受け、auto-merge は有効である。チェックの1つがラベルが付くまで失敗するため、先頭コミットには `failure` の commit status が付いている。
+- When: メンテナがそのラベルを付け、同じく `labeled` を受けるチェックのワークフローが、新しい実行で通る。
+- Then: ゲートは新しい実行を待ち、同じ先頭コミットに `success` の commit status を書く。
+
+Scenario: ラベルを外したことでチェックが失敗した場合、commit status は failure に変わる
+
+- Given: ゲートは private mode で動いており、ワークフローは `unlabeled` を受け、書き込み権限のあるレビュアーの有効な Approve レビューがあり、先頭コミットには `success` の commit status が付いている。
+- When: メンテナがラベルを外し、同じく `unlabeled` を受けるチェックのワークフローが、新しい実行で失敗する。
+- Then: ゲートは同じ先頭コミットに `failure` の commit status を書く。
+
+Scenario: マージの意思がない状態でラベルが付いた場合、ゲートはスキップする
+
+- Given: ゲートは private mode で動いており、ワークフローは `labeled` を受け、auto-merge は無効で、書き込み権限のあるレビュアーの有効な Approve レビューがない。
+- When: プルリクエストにラベルが付く。
+- Then: ゲートのジョブはポーリングせずに成功し、commit status は書かれない。
+
+Scenario: ゲートのポーリング中にラベルが付いた場合、新しい実行が引き継ぐ
+
+- Given: ゲートは private mode でポーリングしており、auto-merge は有効で、ワークフローは `labeled` を受け、同じプルリクエストの古い実行をキャンセルする。
+- When: プルリクエストにラベルが付く。
+- Then: 古いゲートのジョブはキャンセルされ、新しいジョブがポーリングして commit status を書く。
+
+Scenario: ワークフローがラベルの付け外しを受けていない場合、ラベルはゲートを起動しない
+
+- Given: ゲートは private mode で動いており、ワークフローは `labeled` も `unlabeled` も挙げていない。
+- When: プルリクエストにラベルが付く。
+- Then: ゲートは起動せず、先頭コミットの commit status は変わらない。
 
 ### スタック内のプルリクエストをゲートにかける
 
@@ -234,10 +271,10 @@ Scenario: プルリクエスト以外のイベントでワークフローが起�
 | イベント | 条件 | 結果 |
 | --- | --- | --- |
 | `pull_request` の `auto_merge_enabled` | 常に | ポーリング |
-| `pull_request` の `opened`、`synchronize`、`reopened`、`stacked` | `poll-on-stacked-pull-requests` が有効で、プルリクエストがスタックに入っている | ポーリング |
-| `pull_request` の `opened`、`synchronize`、`reopened` | auto-merge が有効 | ポーリング |
-| `pull_request` の `opened`、`synchronize`、`reopened` | auto-merge が無効で、書き込み権限のあるレビュアーの有効な Approve レビューがある | ポーリング |
-| `pull_request` の `opened`、`synchronize`、`reopened` | どちらでもない | スキップ |
+| `pull_request` の `opened`、`synchronize`、`reopened`、`labeled`、`unlabeled`、`stacked` | `poll-on-stacked-pull-requests` が有効で、プルリクエストがスタックに入っている | ポーリング |
+| `pull_request` の `opened`、`synchronize`、`reopened`、`labeled`、`unlabeled` | auto-merge が有効 | ポーリング |
+| `pull_request` の `opened`、`synchronize`、`reopened`、`labeled`、`unlabeled` | auto-merge が無効で、書き込み権限のあるレビュアーの有効な Approve レビューがある | ポーリング |
+| `pull_request` の `opened`、`synchronize`、`reopened`、`labeled`、`unlabeled` | どちらでもない | スキップ |
 | `pull_request` のそのほかの activity type。上の行に当てはまらない `stacked` を含む | 常に | スキップ |
 | `pull_request_review` の `submitted` で state が `approved` | 書き込み権限のあるレビュアーの有効な Approve レビューがある | ポーリング |
 | `pull_request_review` の `submitted` で state が `approved` | そのようなレビューがない | スキップ |
@@ -253,13 +290,22 @@ Scenario: プルリクエスト以外のイベントでワークフローが起�
 GitHub がこれを設定するのは activity type の `stacked` 以降である。プルリクエストは作られたあとでスタックに入るため、`opened` のイベントには付かない。
 
 `poll-on-stacked-pull-requests` は `true` か `false` で、既定は `false` である。それ以外の値では、ほかの処理より前にジョブが失敗する。
-有効なとき、スタック内のすべてのプルリクエストは、マージの意思があるかどうかに関係なく、`opened`、`synchronize`、`reopened`、`stacked` でポーリングする。これらのイベントではレビューを読まない。
+有効なとき、スタック内のすべてのプルリクエストは、マージの意思があるかどうかに関係なく、`opened`、`synchronize`、`reopened`、`stacked` でポーリングする。ワークフローが `labeled` と `unlabeled` を受けていれば、それらでもポーリングする。これらのイベントではレビューを読まない。
 レビューのイベントは、スタックに入っていないプルリクエストと同じように判断する。
 スタックに入っていないプルリクエストは、この入力の影響を受けない。
 
 ワークフローは、`pull_request` の activity type に `stacked` を挙げる必要がある。挙げていないと、スタックに入ったあと push されないプルリクエストは評価されない。
 
 スタック内のプルリクエストをもう一度評価するには、メンテナがコミットを push するか、ゲートのジョブを再実行する。スタックで auto-merge を有効にしても、ワークフローは起動しない。
+
+##### ラベルの付け外し
+
+ラベルの付け外しでの評価は、ワークフローが `pull_request` の activity type に `labeled` か `unlabeled`、またはその両方を挙げたときだけ行う。ゲートにこのための入力はない。
+マージの意思があるプルリクエストでは、挙げたラベルの付け外しのたびにゲートのジョブが起動し、チェックが終わるまで runner を占有する。必要なのは、チェックがラベルに左右されるリポジトリだけである。
+
+ゲートはラベルの名前を見ない。一部のラベルにだけ反応させたいリポジトリは、ワークフローファイルでゲートのジョブに条件を付ける。その条件で除かれたジョブは runner を使わず、commit status もそのままにする。
+
+ラベルで結果が変わるチェックは、ラベルの付け外しでも動く必要がある。ゲートはその新しい実行を待つ。どの実行の結果を使うかは[チェックの集約](../check-aggregation/requirements.ja.md)で決まる。ゲートに、そのようなチェックの一覧は要らない。
 
 ##### 有効な Approve レビュー
 
@@ -333,7 +379,7 @@ Approve レビューが「マージしてよい」ではなく「問題なさそ
 
 ##### マージの意思の判断をしない
 
-public mode は auto-merge もレビューもスタックも見ない。受け付けたイベントはすべてポーリングする。ワークフローが `pull_request_review` を受けているなら、そのイベントでもポーリングする。`poll-on-stacked-pull-requests` 入力は無視する。
+public mode は auto-merge もレビューもスタックも見ない。受け付けたイベントはすべてポーリングする。ワークフローが `pull_request_review` やラベルの付け外しを受けているなら、そのイベントでもポーリングする。ジョブの条件でゲートのジョブを一部のラベルに限ってはならない。GitHub は、スキップされたジョブを通った必須チェックとして報告するためである。`poll-on-stacked-pull-requests` 入力は無視する。
 
 ## データ要件
 
