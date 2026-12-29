@@ -317,7 +317,7 @@ The command covers **check_runs only** — the data source `ignore-checks` filte
 
 Some checks depend on the pull request's labels, for example a job that fails until a label is added. Adding the label does not create a new commit, so by default the gate does not start again and the required check keeps the old result.
 
-To re-evaluate when a label is added or removed, add `labeled` and `unlabeled` to the gate workflow's activity types. There is no action input for this; the workflow file is the opt-in.
+To re-evaluate, add `labeled` and `unlabeled` to the gate workflow's activity types and list the labels your checks depend on in the job's `if:`. There is no action input for this; the workflow file is the opt-in. In private mode:
 
 ```yaml
 on:
@@ -325,15 +325,7 @@ on:
     types: [opened, synchronize, reopened, auto_merge_enabled, labeled, unlabeled]
   pull_request_review:
     types: [submitted]
-```
 
-- The check's own workflow must listen to `labeled` / `unlabeled` too. The gate waits for its new run and uses that result (see [Cancelled runs replaced by a newer run](#cancelled-runs-replaced-by-a-newer-run)).
-- In private mode, a label is not merge intent. The gate polls only when Auto Merge is enabled or a write-permission Approve is active, and skips otherwise.
-- Every label change on such a pull request starts a polling job, including labels added by bots. Leave these types out if none of your checks depend on labels.
-
-In private mode, you can limit this to specific labels with the job's `if:`. Other labels do not start a runner or cancel a gate that is already polling:
-
-```yaml
 jobs:
   gate:
     if: >-
@@ -343,12 +335,14 @@ jobs:
        contains(fromJSON('["breaking-change-approved", "skip-changelog"]'), github.event.label.name))
 ```
 
-`github.event.label` exists only on `labeled` / `unlabeled` events, so the other events pass this condition. List only `labeled` or only `unlabeled` in `types` to react to one of them.
-
-The list has to be inline because GitHub does not make [`env` available in a job's `if:`](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#context-availability). To keep it outside the workflow file, store the JSON array in a repository variable and use `fromJSON(vars.GATE_LABELS)`.
+- `github.event.label` exists only on `labeled` / `unlabeled` events, so the other events pass the label condition. List only `labeled` or only `unlabeled` in `types` to react to one of them.
+- Other labels skip the job, so they do not start a runner or cancel a gate that is already polling. Without the label condition, every label change starts the gate job, including labels added by bots.
+- The check's own workflow must listen to `labeled` / `unlabeled` too. The gate waits for its new run and uses that result (see [Cancelled runs replaced by a newer run](#cancelled-runs-replaced-by-a-newer-run)).
+- A label is not merge intent. The gate polls only when Auto Merge is enabled or a write-permission Approve is active, and skips otherwise.
+- The list is inline because GitHub does not make [`env` available in a job's `if:`](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts#context-availability). To keep it outside the workflow file, store the JSON array in a repository variable and use `fromJSON(vars.GATE_LABELS)`.
 
 > [!WARNING]
-> Do not filter labels with `if:` in public mode. The gate job itself is the required check there, and GitHub reports a skipped job as passing.
+> Do not filter labels with `if:` in public mode. The gate job itself is the required check there, and GitHub reports a skipped job as passing. Public mode already polls on every listed event, so adding the activity types is enough.
 
 ## Stacked pull requests
 
