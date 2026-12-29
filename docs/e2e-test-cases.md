@@ -50,3 +50,14 @@ TC-label-1 and 2 run in [automerge-gate-example#46](https://github.com/pkgdeps/a
 | --- | --- | --- | --- |
 | TC-label-1 | Push without labels; `breaking` fails and its run completes. Add `probe-ok`; the `labeled` run on the same SHA passes `breaking`. Enable Auto Merge. | success. The older `breaking` failure is ignored because the newer run ran the same job. (v5.0.3 fails here.) | [private, v5.0.3: failure](https://github.com/pkgdeps/automerge-gate-example/actions/runs/36128187311) / [private, fix: success](https://github.com/pkgdeps/automerge-gate-example/actions/runs/36128304400) |
 | TC-label-2 | Push without labels; `breaking` fails. Add `probe-skip`; the newer run skips `breaking`. Enable Auto Merge. | failure. A `skipped` job in the newer run does not clear the older failure. | [private, fix: failure](https://github.com/pkgdeps/automerge-gate-example/actions/runs/36128441148) |
+
+## Later jobs of an unfinished run
+
+TC-needs-1 and 2 run in [automerge-gate-example#64](https://github.com/pkgdeps/automerge-gate-example/pull/64) with a `needs-chain` workflow: `test` → `compare` → `report` → `last`, linked with `needs`, with `concurrency: cancel-in-progress: true` at the workflow level. The gate's own workflow also has a job before and a job after the gate job.
+
+No poll in these runs hit the moment when every listed job is completed and the next one is not listed yet, so v5.2.0 passes them too. The unit tests cover that moment. These cases check that waiting for an unfinished run does not make the gate hang or pass early.
+
+| Case | Steps | Expected | Last run |
+| --- | --- | --- | --- |
+| TC-needs-1 | Open a PR and let the chain finish. | success after `last` completes. The gate does not wait for its own run. | [public, fix: success](https://github.com/pkgdeps/automerge-gate-example/actions/runs/52425824061) |
+| TC-needs-2 | Enable Auto Merge, then add a label while `compare` is running. The second `pull_request` run cancels the first on the same SHA. | success after the newer run's `last` completes. The gate does not wait for the replaced run or for its own runs. | [public, fix: success](https://github.com/pkgdeps/automerge-gate-example/actions/runs/52426235926) / [private, fix: success](https://github.com/pkgdeps/automerge-gate-example/actions/runs/52426236167) |
